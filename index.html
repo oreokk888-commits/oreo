@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jarvis</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<meta name="theme-color" content="#000000">
 <script>
 // ====== SOZLAMALAR (shu yerni o'zgartiring) ======
 const ISM = "sir";                   // Ismingizni yozing (inglizcha o'qiladi)
@@ -16,7 +19,7 @@ const SAYTLAR = [                    // "Ish rejimi" shu saytlarni ochadi
 </script>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#ffd9b0;font-family:system-ui,sans-serif}
-canvas{display:block}
+canvas{display:block;transition:opacity 1s}
 div.t{position:fixed;left:0;right:0;text-align:center;padding:0 16px;pointer-events:none}
 #soat{top:6vh;font-size:clamp(64px,16vw,180px);font-weight:200;color:#ff8c1a;font-variant-numeric:tabular-nums}
 #javob{bottom:13vh;font-size:22px;color:#ff9d3c}
@@ -134,7 +137,8 @@ function chiz(ms){
   u.t.value = t;
   const maqsad = gapiryapti ? Math.abs(Math.sin(t*9)*Math.sin(t*5.3))+.15 : 0;
   u.puls.value += (maqsad - u.puls.value)*.25;
-  shar.rotation.y = t*.15;
+  shar.rotation.y += oylayapti ? .035 : .0025;
+  ren.domElement.style.opacity = uxlayapti ? .3 : 1;
   halqalar.forEach((h,i)=>{ h.rotation.x += .002*(i+1); h.rotation.y += .0015*(3-i); });
   if(analizator) analizator.getByteFrequencyData(chastota);
   for(let i=0;i<K;i++){
@@ -156,7 +160,7 @@ let gapiryapti = false, tinglayapti = false, toxtadi = false, rec;
 function mikYoq(holat){ oqim && oqim.getTracks().forEach(t => t.enabled = holat); }
 
 function ayt(matn){
-  $('javob').textContent = matn;
+  const jv = $('javob'); jv.textContent = matn; jv.animate?.([{opacity:0, transform:'translateY(12px)'}, {opacity:1, transform:'none'}], 500);
   gapiryapti = true; mikYoq(false);
   rec.abort();                                   // o'zini eshitmasin
   speechSynthesis.cancel();
@@ -256,8 +260,55 @@ async function korsat(mavzu){
   ayt(javob);
 }
 
+/* ---------- Qo'shimcha buyruqlar ---------- */
+let googleSavol = '';
+const SONLAR = {a:1, an:1, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10};
+
+async function obHavo(shahar){
+  oylayapti = true; $('javob').textContent = 'Checking the weather…';
+  let javob;
+  try{
+    const g = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&name=' + encodeURIComponent(shahar), {signal:AbortSignal.timeout(15000)})).json();
+    const j = g.results?.[0];
+    if(!j) javob = "I could not find " + shahar + ".";
+    else{
+      const w = await (await fetch('https://api.open-meteo.com/v1/forecast?current=temperature_2m,wind_speed_10m&latitude=' + j.latitude + '&longitude=' + j.longitude, {signal:AbortSignal.timeout(15000)})).json();
+      javob = "In " + j.name + " it is " + Math.round(w.current.temperature_2m) + " degrees, wind " + Math.round(w.current.wind_speed_10m) + " kilometres per hour.";
+    }
+  }catch(e){ javob = "I cannot reach the weather service right now."; }
+  oylayapti = false; ayt(javob);
+}
+
+function qoshimcha(s){
+  let m;
+  if(googleSavol && /^(yes|yeah|yep|sure|do it)\b/.test(s)){ const q = googleSavol; googleSavol = ''; natija(och('https://www.google.com/search?q=' + encodeURIComponent(q)), "Searching Google."); }
+  else if(/what can you do|^help$/.test(s)) ayt("Try: open Instagram, open my messages, show me Mars, tell me about tigers, weather in Tashkent, set a timer for 5 minutes, flip a coin, roll a dice, what is 25 times 4, remember to charge my phone, what are my notes, what time is it.");
+  else if(/(open|show|check).*(messages|inbox|dms?)\b/.test(s)) natija(och('https://www.instagram.com/direct/inbox/'), "Opening your Instagram messages.");
+  else if(m = s.match(/timer (?:for )?(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten) (second|minute|hour)/)){
+    const n = SONLAR[m[1]] || +m[1], birlik = {second:1, minute:60, hour:3600}[m[2]];
+    setTimeout(function signal(){ if(gapiryapti || oylayapti) return setTimeout(signal, 1000); navigator.vibrate?.([400,200,400]); ayt("Sir, your timer is done."); }, n*birlik*1000);
+    ayt("Timer set for " + n + " " + m[2] + (n > 1 ? "s." : "."));
+  }
+  else if(/coin/.test(s)) ayt("It is " + tanla(["heads.", "tails."]));
+  else if(/\b(dice|die)\b/.test(s)) ayt("You rolled " + (1 + Math.floor(Math.random()*6)) + ".");
+  else if(m = s.match(/(-?\d+(?:\.\d+)?)\s*(plus|\+|minus|-|times|multiplied by|x|\*|divided by|over|\/)\s*(-?\d+(?:\.\d+)?)/)){
+    const a = +m[1], b = +m[3], o = m[2];
+    const r = /plus|\+/.test(o) ? a+b : /minus|^-$/.test(o) ? a-b : /times|multi|x|\*/.test(o) ? a*b : b ? a/b : null;
+    ayt(r === null ? "I cannot divide by zero." : "That is " + Math.round(r*1000)/1000 + ".");
+  }
+  else if(m = s.match(/weather (?:like )?(?:in |at |for )?(.*)/)) obHavo(m[1].replace(/\b(today|now)\b/g,'').trim() || 'Tashkent');
+  else if(m = s.match(/^(?:remember to|note that|take a note) (.+)/)){ (xotira.eslatma ||= []).push(m[1]); saqla(); ayt("Noted, sir."); }
+  else if(/(clear|delete) (my |the )?notes/.test(s)){ xotira.eslatma = []; saqla(); ayt("Notes cleared."); }
+  else if(/my notes|reminders/.test(s)) ayt(xotira.eslatma?.length ? "Your notes: " + xotira.eslatma.join('. ') : "You have no notes.");
+  else if(/how are you/.test(s)) ayt("Running perfectly, sir. And you?");
+  else if(/who (are you|made you|created you)/.test(s)) ayt("I am Jarvis. You and your chef built me.");
+  else return false;
+  return true;
+}
+
 function buyruq(xom){
-  const s = xom.toLowerCase().replace(/[‘’`´]/g,"'").replace(/[.,!?]/g,'').replace(/\bjarvis\b/g,'').trim();
+  const s = xom.toLowerCase().replace(/[‘’`´]/g,"'").replace(/[.,!?](?!\d)/g,'').replace(/\b(jarvis|please)\b/g,'').trim()
+    .replace(/^(?:hey |ok |okay )?(?:can you |could you |would you |i want you to |i need you to )/,'').replace(/\s+/g,' ');
   if(!s) return;
   if(uxlayapti){
     if(/wake up|daddy'?s home/.test(s)){ uxlayapti = false; ayt(/daddy/.test(s) ? "Welcome home, sir." : "I am back, sir."); }
@@ -265,6 +316,8 @@ function buyruq(xom){
   }
   $('havola').textContent = '';
   let m;
+  if(qoshimcha(s)) return;
+  googleSavol = '';
 
   if(/back on it|go back|(hide|close) (my |our |the |your )?(new )?project/.test(s)){ loyiha(false); ayt("Back on it, sir."); }
   else if(/(show|bring).*(my|our|the|your) (new )?project/.test(s)){ loyiha(true); ayt("Here is your project, sir."); }
@@ -296,11 +349,7 @@ function buyruq(xom){
   else if(/what day|the date/.test(s)) ayt("Today is " + new Date().toLocaleDateString('en-GB', {weekday:'long', day:'numeric', month:'long'}));
   else if(/^(hello|hi|hey)\b/.test(s)) ayt("Hello, " + ism() + ". Jarvis at your service.");
   else if(m = s.match(/^(?:who is|who's|what is|what's|tell me about|search for|search) (.+)/)) izla(m[1]);
-  else {
-    const j = ["Sorry sir, I did not catch that.", "Could you say it another way?", "That is new to me. Try: tell me about, and a topic.", "Hmm, I am still learning that one."];
-    oxirgiJavob = (oxirgiJavob + 1) % j.length;
-    ayt(j[oxirgiJavob]);
-  }
+  else { googleSavol = s; ayt("Shall I search Google for " + s + "? Say yes."); }
 }
 
 /* ---------- Tinglash ---------- */
