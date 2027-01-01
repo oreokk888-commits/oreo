@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<script>
+// ====== SOZLAMALAR (shu yerni o'zgartiring) ======
+const ISM = "sir";                   // Ismingizni yozing (inglizcha o'qiladi)
+const SAYTLAR = [                    // "Ish rejimi" shu saytlarni ochadi
+  "https://claude.ai",
+  "https://www.youtube.com",
+  "https://t.me/KANAL_NOMI"          // Telegram kanalingiz
+];
+// API kalitni bu yerga YOZMANG: saytdagi "AI kalit" tugmasi orqali kiriting
+const MODEL = "claude-haiku-5-5";    // tez va arzon model
+// =================================================
+</script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#ffd9b0;font-family:system-ui,sans-serif}
+canvas{display:block}
+div.t{position:fixed;left:0;right:0;text-align:center;padding:0 16px;pointer-events:none}
+#soat{top:6vh;font-size:clamp(64px,16vw,180px);font-weight:200;color:#ff8c1a;font-variant-numeric:tabular-nums}
+#javob{bottom:13vh;font-size:22px;color:#ff9d3c}
+#gap{bottom:7vh;font-size:17px;opacity:.8}
+#holat{bottom:2vh;font-size:13px;opacity:.5}
+#havola{position:fixed;top:12px;left:12px;display:grid;gap:6px}
+#havola a{color:#ffb566}
+#kalit{position:fixed;top:12px;right:12px;z-index:2;background:#000;color:#ffb566;border:1px solid #ff7a0a;border-radius:20px;padding:8px 14px}
+#start{position:fixed;inset:0;width:100%;border:0;background:transparent;color:#ffd9b0;font:18px system-ui;cursor:pointer;padding-top:75vh}
+</style>
+</head>
+<body>
+<div class="t" id="soat"></div>
+<div class="t" id="javob" aria-live="polite"></div>
+<div class="t" id="gap"></div>
+<div class="t" id="holat"></div>
+<div id="havola"></div>
+<button id="kalit">AI kalit</button>
+<button id="start">Boshlash uchun bosing</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let API_KALIT = '';
+try{ API_KALIT = localStorage.getItem('kalit') || ''; }catch(e){}
+$('kalit').onclick = () => {
+  const k = prompt("Claude API kalitini kiriting (faqat shu telefonda saqlanadi). O'chirish uchun bo'sh qoldiring.");
+  if(k === null) return;
+  API_KALIT = k.trim();
+  try{ localStorage.setItem('kalit', API_KALIT); }catch(e){}
+  $('holat').textContent = API_KALIT ? 'Kalit saqlandi' : "Kalit o'chirildi";
+};
+
+/* ---------- 3D sahna ---------- */
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+const ren = new THREE.WebGLRenderer({antialias:true});
+ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.prepend(ren.domElement);
+function olcham(){
+  ren.setSize(innerWidth, innerHeight);
+  cam.aspect = innerWidth / innerHeight;
+  cam.position.z = cam.aspect < 1 ? 7.5 / Math.max(cam.aspect, .5) : 7.5;
+  cam.updateProjectionMatrix();
+}
+addEventListener('resize', olcham); olcham();
+
+// 15 000 uchqun
+function tasodifiyNuqta(){   // shar sirtidagi tasodifiy yo'nalish
+  const z = Math.random()*2-1, a = Math.random()*Math.PI*2, r = Math.sqrt(1-z*z);
+  return new THREE.Vector3(r*Math.cos(a), r*Math.sin(a), z);
+}
+const N = 15000, pos = new Float32Array(N*3), seed = new Float32Array(N);
+for(let i=0;i<N;i++){
+  const v = tasodifiyNuqta().multiplyScalar(1.6 + Math.pow(Math.random(),3)*.35 - Math.random()*.15);
+  v.toArray(pos, i*3); seed[i] = Math.random();
+}
+const g = new THREE.BufferGeometry();
+g.setAttribute('position', new THREE.BufferAttribute(pos,3));
+g.setAttribute('seed', new THREE.BufferAttribute(seed,1));
+const u = {t:{value:0}, puls:{value:0}, px:{value:ren.getPixelRatio()}};
+const shar = new THREE.Points(g, new THREE.ShaderMaterial({
+  uniforms:u, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  vertexShader:`
+    attribute float seed; uniform float t,puls,px; varying float a;
+    void main(){
+      float nafas = 1.0 + .05*sin(t*1.4);
+      float tolqin = .035*sin(t*2.0 + position.y*4.0 + seed*6.28);
+      vec3 p = position*(nafas + tolqin + puls*(.12 + seed*.12));
+      vec4 m = modelViewMatrix*vec4(p,1.0);
+      a = .35 + .65*abs(sin(t*(.5+seed*2.0) + seed*20.0));
+      gl_PointSize = px*(1.0 + seed*2.2)*(7.5/-m.z);
+      gl_Position = projectionMatrix*m;
+    }`,
+  fragmentShader:`
+    varying float a;
+    void main(){
+      float d = length(gl_PointCoord-.5);
+      if(d>.5) discard;
+      gl_FragColor = vec4(1.0,.42,.03, a*(1.0-d*2.0));
+    }`
+}));
+scene.add(shar);
+
+// Ingichka halqalar
+function chiziqMat(o){ return new THREE.LineBasicMaterial({color:0xff7a0a, transparent:true, opacity:o}); }
+const halqalar = [[2.25,1.2,.2],[2.45,1.9,-.5],[2.65,.4,.9]].map(([r,x,y])=>{
+  const pts = [];
+  for(let i=0;i<=160;i++){ const a=i/160*Math.PI*2; pts.push(new THREE.Vector3(Math.cos(a)*r, Math.sin(a)*r, 0)); }
+  const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), chiziqMat(.4));
+  l.rotation.set(x,y,0); scene.add(l); return l;
+});
+
+// Ovozga qarab cho'ziladigan chiziqlar
+const K = 120, nur = new Float32Array(K*6), daraja = new Float32Array(K);
+const ng = new THREE.BufferGeometry();
+ng.setAttribute('position', new THREE.BufferAttribute(nur,3));
+scene.add(new THREE.LineSegments(ng, chiziqMat(.8)));
+
+/* ---------- Mikrofon ---------- */
+const MOBIL = /Android|iPhone|iPad/i.test(navigator.userAgent);
+let analizator, oqim, chastota, ovozGacha = 0;
+async function mikrofon(){
+  oqim = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}});
+  const ac = new AudioContext(); await ac.resume();
+  analizator = ac.createAnalyser(); analizator.fftSize = 512;
+  ac.createMediaStreamSource(oqim).connect(analizator);
+  chastota = new Uint8Array(analizator.frequencyBinCount);
+}
+
+function chiz(ms){
+  const t = ms/1000;
+  u.t.value = t;
+  const maqsad = gapiryapti ? Math.abs(Math.sin(t*9)*Math.sin(t*5.3))+.15 : 0;
+  u.puls.value += (maqsad - u.puls.value)*.25;
+  shar.rotation.y = t*.15;
+  halqalar.forEach((h,i)=>{ h.rotation.x += .002*(i+1); h.rotation.y += .0015*(3-i); });
+  if(analizator) analizator.getByteFrequencyData(chastota);
+  for(let i=0;i<K;i++){
+    const j = i < K/2 ? i : K-1-i;               // ikki tomoni simmetrik
+    const v = gapiryapti ? 0 : analizator ? chastota[2+j]/255
+            : ms < ovozGacha ? .3 + .5*Math.abs(Math.sin(t*11 + j*.7)) : 0;
+    daraja[i] += (v - daraja[i])*.3;
+    const a = i/K*Math.PI*2, r1 = 2.3, r2 = r1 + .04 + daraja[i]*daraja[i]*1.1;
+    nur.set([Math.cos(a)*r1, Math.sin(a)*r1, 0, Math.cos(a)*r2, Math.sin(a)*r2, 0], i*6);
+  }
+  ng.attributes.position.needsUpdate = true;
+  ren.render(scene, cam);
+  requestAnimationFrame(chiz);
+}
+
+/* ---------- Gapirish ---------- */
+let gapiryapti = false, tinglayapti = false, toxtadi = false, rec;
+
+function mikYoq(holat){ oqim && oqim.getTracks().forEach(t => t.enabled = holat); }
+
+function ayt(matn){
+  $('javob').textContent = matn;
+  gapiryapti = true; mikYoq(false);
+  rec.abort();                                   // o'zini eshitmasin
+  speechSynthesis.cancel();
+  const ovozlar = speechSynthesis.getVoices();
+  const en = ovozlar.filter(v => v.lang.startsWith('en'));
+  const erkak = en.find(v => /\bmale|david|george|ryan|daniel|guy/i.test(v.name));
+  const n = new SpeechSynthesisUtterance(matn);
+  n.voice = erkak || en.find(v => /en[-_]GB/.test(v.lang)) || en[0] || null;
+  n.lang = n.voice ? n.voice.lang : 'en-GB';
+  n.pitch = 0.5;                                 // past, robotga xos ovoz (0.1–2)
+  n.rate = 0.92;
+  let bitdi = false;
+  const tugat = () => {
+    if(bitdi || window.joriy !== n) return;
+    bitdi = true; clearTimeout(zaxira);
+    gapiryapti = false;
+    setTimeout(()=>{ if(!gapiryapti){ mikYoq(true); tingla(); } }, 500);
+  };
+  const zaxira = setTimeout(tugat, 3000 + matn.length*120);
+  n.onend = n.onerror = tugat;
+  window.joriy = n;
+  speechSynthesis.speak(n);
+}
+
+/* ---------- AI miya ---------- */
+let oylayapti = false;
+const tarix = [];
+async function sorash(savol){
+  if(!API_KALIT){ ayt("Please add your API key to enable my AI brain."); return; }
+  oylayapti = true; $('javob').textContent = 'Thinking…';
+  let javob;
+  try{
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method:'POST', signal:AbortSignal.timeout(30000),
+      headers:{'content-type':'application/json', 'x-api-key':API_KALIT,
+        'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify({model:MODEL, max_tokens:1000,
+        system:"You are Jarvis, a calm, witty voice assistant. The user's name is " + ISM + ". The user speaks Uzbek and speech recognition may contain mistakes. Always reply in simple English, in 1-3 short sentences, with no lists, symbols or emoji. You cannot browse the internet.",
+        messages:[...tarix, {role:'user', content:savol}]})
+    });
+    const d = await res.json();
+    if(!res.ok) throw new Error(d.error?.message || res.status);
+    javob = d.content.filter(c => c.type==='text').map(c => c.text).join(' ').trim();
+    if(!javob) throw new Error("bo'sh javob");
+    tarix.push({role:'user', content:savol}, {role:'assistant', content:javob});
+    tarix.splice(0, tarix.length-10);            // oxirgi 5 ta savol-javob
+  }catch(e){
+    console.error(e);
+    $('holat').textContent = 'Xato: ' + e.message;
+    javob = "I could not reach my AI brain.";
+  }
+  oylayapti = false;
+  ayt(javob);
+}
+
+/* ---------- Buyruqlar ---------- */
+function och(url){
+  const w = window.open(url, '_blank');
+  if(w){ w.opener = null; return true; }
+  const a = document.createElement('a');         // brauzer to'sib qo'ysa
+  a.href = url; a.target = '_blank'; a.rel = 'noopener';
+  a.textContent = 'Ochish: ' + url;
+  $('havola').append(a);
+  return false;
+}
+const natija = (ok, matn) => ayt(ok ? matn : "The browser blocked the window. Please allow pop-ups.");
+
+let soatVaqti;
+function buyruq(xom){
+  const s = xom.toLowerCase().replace(/[‘’ʻʼ`´]/g,"'").replace(/[.,!?]/g,'').trim();
+  const yt = "(?:youtube|you tube|yutube|yutub|yutyub)";
+  const qidiruv = s.match(new RegExp(yt + "\\s*'?\\s*dan\\s+(.+?)\\s+(?:qidir|izla|top)"));
+  $('havola').textContent = '';
+
+  if(qidiruv){
+    const q = qidiruv[1];
+    natija(och('https://www.youtube.com/results?search_query=' + encodeURIComponent(q)), "Searching YouTube for " + q);
+  } else if(new RegExp(yt + ".*\\boch").test(s)){
+    natija(och('https://www.youtube.com'), "Opening YouTube");
+  } else if(/ish\s+rejim/.test(s)){
+    const ok = SAYTLAR.map(och).every(Boolean);
+    natija(ok, "Work mode activated. Good luck!");
+  } else if(/soat\s*(nech|qanch)/.test(s)){
+    const d = new Date(), h = d.getHours(), m = d.getMinutes();
+    $('soat').textContent = String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0');
+    clearTimeout(soatVaqti);
+    soatVaqti = setTimeout(()=> $('soat').textContent = '', 8000);
+    ayt("The time is " + $('soat').textContent);
+  } else if(/\bsalom/.test(s) && s.split(/\s+/).length <= 3){
+    ayt("Hello, " + ISM + ". Jarvis at your service.");
+  } else if(s){
+    sorash(xom);
+  }
+}
+
+/* ---------- Tinglash ---------- */
+function tingla(){
+  if(gapiryapti || tinglayapti || toxtadi) return;
+  try{ rec.start(); tinglayapti = true; }catch(e){}
+}
+
+$('start').onclick = async () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ $('holat').textContent = "Bu brauzer nutqni tanimaydi. Google Chrome'da oching."; return; }
+  speechSynthesis.speak(new SpeechSynthesisUtterance(' '));  // telefonda ovozni yoqish
+  try{ if(!MOBIL) await mikrofon(); }   // telefonda mikrofon faqat nutqni tanishga
+  catch(e){ $('holat').textContent = "Mikrofon ochilmadi. Brauzerda mikrofonga ruxsat bering."; return; }
+  $('start').remove();
+
+  rec = new SR();
+  rec.lang = 'uz-UZ'; rec.continuous = !MOBIL; rec.interimResults = true;
+  rec.onstart = () => { if(!$('holat').textContent.startsWith('Xato')) $('holat').textContent = 'Eshityapman'; };
+  rec.onspeechstart = () => { ovozGacha = performance.now() + 1000; };
+  rec.onresult = e => {
+    if(gapiryapti || oylayapti) return;
+    ovozGacha = performance.now() + 700;
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const matn = e.results[i][0].transcript;
+      $('gap').textContent = matn;
+      if(e.results[i].isFinal){ buyruq(matn); if(gapiryapti || oylayapti) break; }
+    }
+  };
+  rec.onerror = e => {
+    if(['not-allowed','service-not-allowed','language-not-supported','audio-capture'].includes(e.error)){
+      toxtadi = true;
+      $('holat').textContent = "Tinglash to'xtadi (" + e.error + "). Ruxsatni tekshirib, sahifani yangilang.";
+    } else if(e.error !== 'no-speech' && e.error !== 'aborted') $('holat').textContent = 'Xato: ' + e.error;
+  };
+  rec.onend = () => { tinglayapti = false; setTimeout(tingla, 300); };
+  speechSynthesis.getVoices();
+  tingla();
+};
+
+requestAnimationFrame(chiz);
+</script>
+</body>
+</html>
