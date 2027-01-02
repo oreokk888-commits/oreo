@@ -37,6 +37,9 @@ div.t{position:fixed;left:0;right:0;text-align:center;padding:0 16px;pointer-eve
 #loyiha img{width:100%;max-height:100%;object-fit:contain}
 #havola{top:60px}
 #musiqa{position:fixed;top:12px;left:12px;z-index:2;color:#ffb566;border:1px solid #ff7a0a;border-radius:20px;padding:8px 14px;background:#000}
+#dizayn{position:fixed;inset:0;width:100%;height:100%;z-index:1;background:rgba(0,4,12,.85);touch-action:none;filter:drop-shadow(0 0 6px #1aa7ff)}
+#dizayn[hidden]{display:none}
+#javob,#gap,#holat{z-index:2}
 </style>
 </head>
 <body>
@@ -45,6 +48,7 @@ div.t{position:fixed;left:0;right:0;text-align:center;padding:0 16px;pointer-eve
 <div class="t" id="gap"></div>
 <div class="t" id="holat"></div>
 <div id="havola"></div>
+<canvas id="dizayn" hidden></canvas>
 <label id="musiqa">🎵 Music<input id="fayl" type="file" accept="audio/*" multiple hidden></label>
 <div id="loyiha"><img src="loyiha.png" onerror="this.onerror=null;this.src='1000006782.png'" alt="Loyiha rasmi"></div>
 <div id="slayd" hidden><img id="rasm" alt=""><p id="izoh"></p></div>
@@ -154,6 +158,7 @@ function chiz(ms){
   }
   ng.attributes.position.needsUpdate = true;
   ren.render(scene, cam);
+  dizaynChiz(t);
   audio.volume = gapiryapti || ms < ovozGacha ? balandlik*.15 : balandlik;
   requestAnimationFrame(chiz);
 }
@@ -385,8 +390,51 @@ function qadam(i){
   xotira.qadam = Math.max(0, Math.min(i, QADAMLAR.length-1)); saqla();
   ayt("Step " + (xotira.qadam+1) + " of " + QADAMLAR.length + ". " + QADAMLAR[xotira.qadam]);
 }
+/* ---------- 3D gologramma: ip otgich ---------- */
+const ds = new THREE.Scene(), dk = new THREE.PerspectiveCamera(45, 1, .1, 100);
+const dr = new THREE.WebGLRenderer({antialias:true, alpha:true, canvas:$('dizayn')});
+dr.setPixelRatio(Math.min(devicePixelRatio, 2));
+const model = new THREE.Group(), aylanma = new THREE.Group(), qismlar = {};
+ds.add(model); model.add(aylanma); model.rotation.x = .45;
+function detal(nom, geo, x, y, z, rz=0){
+  const l = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 10), new THREE.LineBasicMaterial({color:0x35c8ff, transparent:true, opacity:.9}));
+  l.position.set(x,y,z); l.rotation.z = rz; aylanma.add(l); (qismlar[nom] ||= []).push(l); return l;
+}
+const Y = Math.PI/2;
+detal('asos', new THREE.BoxGeometry(2.4,.12,1.4), 0,0,0);
+detal('tasma', new THREE.TorusGeometry(.75,.06,4,28,Math.PI), -.3,0,0).rotation.set(0,Y,Math.PI);
+detal('quvur', new THREE.CylinderGeometry(.22,.22,2,12,1,true), .2,.3,0, Y);
+detal('rezinka', new THREE.TorusGeometry(.27,.03,4,20), 1.2,.3,0).rotation.y = Y;
+detal('oq', new THREE.CylinderGeometry(.09,.09,2.1,8), .65,.3,0, Y);
+detal('magnit', new THREE.CylinderGeometry(.17,.17,.18,14), 1.79,.3,0, Y);
+[0,.06,.12].forEach(h => detal('ip', new THREE.TorusGeometry(.35,.015,3,24), -.5,.1+h,.5).rotation.x = Y);
+const QADAM_DETALI = [null,'quvur','asos','quvur','rezinka','oq','ip','magnit'];
+
+let dizaynOchiq = false, surish = null;
+function dizayn(kor){
+  dizaynOchiq = kor; $('dizayn').hidden = !kor;
+  if(kor){ dr.setSize(innerWidth, innerHeight, false); dk.aspect = innerWidth/innerHeight; dk.position.z = Math.max(6, 4.5/dk.aspect); dk.updateProjectionMatrix(); }
+}
+$('dizayn').onpointerdown = e => { surish = [e.clientX, e.clientY]; e.target.setPointerCapture(e.pointerId); };
+$('dizayn').onpointerup = $('dizayn').onpointercancel = () => surish = null;
+$('dizayn').onpointermove = e => {
+  if(!surish) return;
+  const k = 2*dk.position.z*Math.tan(Math.PI/8)/innerHeight;     // piksel -> 3D birlik
+  model.position.x += (e.clientX-surish[0])*k; model.position.y -= (e.clientY-surish[1])*k;
+  surish = [e.clientX, e.clientY];
+};
+function dizaynChiz(t){
+  if(!dizaynOchiq) return;
+  aylanma.rotation.y = t*.7;
+  const faol = QADAM_DETALI[xotira.qadam || 0];
+  for(const [nom, list] of Object.entries(qismlar)) list.forEach(l => l.material.color.set(nom === faol ? '#ffe94a' : '#35c8ff'));
+  dr.render(ds, dk);
+}
+
 function ustoz(s){
-  if(/web (shooter|project)|continue (the |my )?project/.test(s)) qadam(saqlanganQadam());
+  if(/(hide|close) (the |my )?(design|hologram|model)/.test(s)){ dizayn(false); ayt("Hologram closed."); }
+  else if(/design|hologram|3d|model/.test(s) && !/tell me|what is|search/.test(s)){ dizayn(true); ayt("Here is the design. Drag it to move it."); }
+  else if(/web (shooter|project)|continue (the |my )?project/.test(s)) qadam(saqlanganQadam());
   else if(/next step/.test(s)) xotira.qadam >= QADAMLAR.length-1 ? ayt("The project is finished. Great work, sir.") : qadam(saqlanganQadam()+1);
   else if(/previous step|last step/.test(s)) qadam(saqlanganQadam()-1);
   else if(/^(repeat|say (it )?again|repeat (the )?step)$/.test(s)) qadam(saqlanganQadam());
