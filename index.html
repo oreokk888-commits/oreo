@@ -183,7 +183,7 @@ function ayt(matn){
     gapiryapti = false;
     setTimeout(()=>{ if(!gapiryapti){ mikYoq(true); tingla(); } }, 500);
   };
-  const zaxira = setTimeout(tugat, 3000 + matn.length*120);
+  const zaxira = setTimeout(tugat, 4000 + matn.length*140);
   n.onend = n.onerror = tugat;
   window.joriy = n;
   speechSynthesis.speak(n);
@@ -369,6 +369,34 @@ function yangi(s){
   return true;
 }
 
+/* ---------- Loyiha ustozi: ip otgich (o'yinchoq) ---------- */
+const QADAMLAR = [
+ "Collect the parts: one empty marker or pen body, one thinner straw or empty refill tube, two rubber bands, strong thread two metres long, thick cardboard, elastic band, tape, cotton.",
+ "Make the barrel. Remove everything from the marker so you have a clean open tube about ten centimetres long. Ask an adult to help with any cutting.",
+ "Make the base. Cut cardboard eight by five centimetres. Attach elastic to it so it fits your wrist comfortably, not tight.",
+ "Tape the barrel firmly along the middle of the cardboard base, pointing toward your hand.",
+ "Add the launcher. Stretch one rubber band across the front opening of the barrel and tape its two ends to the outer sides.",
+ "Make the dart. Cut a small notch in the back of the thin tube so it catches the rubber band. Wrap soft cotton around the front and tape it.",
+ "Add the web. Tie one end of the thread behind the cotton tip. Coil the rest loosely on the cardboard and tape the other end down.",
+ "Test it. Put the notch on the band, pull the dart back through the barrel, and let go. Never aim at people or animals, and never use it to hold any weight."
+];
+const saqlanganQadam = () => Math.min(xotira.qadam || 0, QADAMLAR.length-1);
+function qadam(i){
+  xotira.qadam = Math.max(0, Math.min(i, QADAMLAR.length-1)); saqla();
+  ayt("Step " + (xotira.qadam+1) + " of " + QADAMLAR.length + ". " + QADAMLAR[xotira.qadam]);
+}
+function ustoz(s){
+  if(/web (shooter|project)|continue (the |my )?project/.test(s)) qadam(saqlanganQadam());
+  else if(/next step/.test(s)) xotira.qadam >= QADAMLAR.length-1 ? ayt("The project is finished. Great work, sir.") : qadam(saqlanganQadam()+1);
+  else if(/previous step|last step/.test(s)) qadam(saqlanganQadam()-1);
+  else if(/^(repeat|say (it )?again|repeat (the )?step)$/.test(s)) qadam(saqlanganQadam());
+  else if(/where (did|was) (i|we)/.test(s)) ayt("You are on step " + (saqlanganQadam()+1) + ". Say continue project.");
+  else if(/parts list|what (parts )?do i need/.test(s)) ayt(QADAMLAR[0]);
+  else if(/restart (the )?project/.test(s)) qadam(0);
+  else return false;
+  return true;
+}
+
 function buyruq(xom){
   if(xotira.nomRejim && !uxlayapti && !/jarvis/i.test(xom)) return;
   const s = xom.toLowerCase().replace(/[‘’`´]/g,"'").replace(/[.,!?](?!\d)/g,'').replace(/\b(jarvis|please)\b/g,'').trim()
@@ -380,6 +408,7 @@ function buyruq(xom){
   }
   $('havola').textContent = '';
   let m;
+  if(ustoz(s)) return;
   if(yangi(s)) return;
   if(qoshimcha(s)) return;
   googleSavol = '';
