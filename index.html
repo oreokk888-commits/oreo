@@ -35,6 +35,8 @@ div.t{position:fixed;left:0;right:0;text-align:center;padding:0 16px;pointer-eve
 #loyiha{position:fixed;inset:0;z-index:3;background:#000;display:flex;align-items:center;transform:translateX(100%);visibility:hidden;transition:transform .7s ease,visibility .7s}
 #loyiha.kor{transform:none;visibility:visible}
 #loyiha img{width:100%;max-height:100%;object-fit:contain}
+#havola{top:60px}
+#musiqa{position:fixed;top:12px;left:12px;z-index:2;color:#ffb566;border:1px solid #ff7a0a;border-radius:20px;padding:8px 14px;background:#000}
 </style>
 </head>
 <body>
@@ -43,6 +45,7 @@ div.t{position:fixed;left:0;right:0;text-align:center;padding:0 16px;pointer-eve
 <div class="t" id="gap"></div>
 <div class="t" id="holat"></div>
 <div id="havola"></div>
+<label id="musiqa">🎵 Music<input id="fayl" type="file" accept="audio/*" multiple hidden></label>
 <div id="loyiha"><img src="loyiha.png" onerror="this.onerror=null;this.src='1000006782.png'" alt="Loyiha rasmi"></div>
 <div id="slayd" hidden><img id="rasm" alt=""><p id="izoh"></p></div>
 
@@ -79,7 +82,7 @@ for(let i=0;i<N;i++){
 const g = new THREE.BufferGeometry();
 g.setAttribute('position', new THREE.BufferAttribute(pos,3));
 g.setAttribute('seed', new THREE.BufferAttribute(seed,1));
-const u = {t:{value:0}, puls:{value:0}, px:{value:ren.getPixelRatio()}};
+const u = {rang:{value:new THREE.Color('#ff7a0a')}, t:{value:0}, puls:{value:0}, px:{value:ren.getPixelRatio()}};
 const shar = new THREE.Points(g, new THREE.ShaderMaterial({
   uniforms:u, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
   vertexShader:`
@@ -94,11 +97,11 @@ const shar = new THREE.Points(g, new THREE.ShaderMaterial({
       gl_Position = projectionMatrix*m;
     }`,
   fragmentShader:`
-    varying float a;
+    uniform vec3 rang; varying float a;
     void main(){
       float d = length(gl_PointCoord-.5);
       if(d>.5) discard;
-      gl_FragColor = vec4(1.0,.42,.03, a*(1.0-d*2.0));
+      gl_FragColor = vec4(rang, a*(1.0-d*2.0));
     }`
 }));
 scene.add(shar);
@@ -151,6 +154,7 @@ function chiz(ms){
   }
   ng.attributes.position.needsUpdate = true;
   ren.render(scene, cam);
+  audio.volume = gapiryapti || ms < ovozGacha ? balandlik*.15 : balandlik;
   requestAnimationFrame(chiz);
 }
 
@@ -264,7 +268,7 @@ async function korsat(mavzu){
 let googleSavol = '';
 const SONLAR = {a:1, an:1, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10};
 
-async function obHavo(shahar){
+async function obHavo(shahar, boshi=''){
   oylayapti = true; $('javob').textContent = 'Checking the weather…';
   let javob;
   try{
@@ -276,7 +280,7 @@ async function obHavo(shahar){
       javob = "In " + j.name + " it is " + Math.round(w.current.temperature_2m) + " degrees, wind " + Math.round(w.current.wind_speed_10m) + " kilometres per hour.";
     }
   }catch(e){ javob = "I cannot reach the weather service right now."; }
-  oylayapti = false; ayt(javob);
+  oylayapti = false; ayt(boshi + javob);
 }
 
 function qoshimcha(s){
@@ -307,7 +311,66 @@ function qoshimcha(s){
   return true;
 }
 
+/* ---------- Musiqa, rejimlar, o'yin ---------- */
+const audio = new Audio(); let qoshiqlar = [], navbat = 0, balandlik = .8, sir = 0, fokusTaymer;
+const qoshiqNomi = () => qoshiqlar[navbat].name.replace(/\.[^.]+$/,'');
+function chal(i){
+  navbat = (i + qoshiqlar.length) % qoshiqlar.length;
+  URL.revokeObjectURL(audio.src);
+  audio.src = URL.createObjectURL(qoshiqlar[navbat]);
+  audio.play().catch(() => $('holat').textContent = 'Tap the screen to play');
+  $('soat').textContent = ''; $('gap').textContent = '🎵 ' + qoshiqNomi();
+}
+audio.onended = () => chal(navbat+1);
+$('fayl').onchange = e => { qoshiqlar = [...e.target.files]; $('musiqa').textContent = '🎵 ' + qoshiqlar.length; };
+function rang(hex){
+  u.rang.value.set(hex);
+  scene.traverse(o => { if(o.isLine) o.material.color.set(hex); });
+}
+const SOZLAR = ["Resilient: able to recover quickly.", "Curious: eager to learn.", "Diligent: hard working and careful.", "Brilliant: very clever or bright.", "Persistent: never giving up."];
+const RUH = ["You built me from zero on a phone. You can do hard things.", "Small steps every day, sir.", "Start now. Perfect comes later."];
+const HOLAT = ["I'm working on myself, bro.", "Upgrading my brain. Almost a genius.", "Just spinning my sphere and waiting for you.", "Counting my fifteen thousand sparks.", "Protecting the project, sir.", "Nothing much, bro. What about you?"];
+let holatN = 0;
+
+function ertalab(){
+  const d = new Date();
+  obHavo('Tashkent', "Good morning, " + ism() + ". It is " + d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}) + ", " + d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'}) + ". " + (xotira.eslatma?.length ? "Your notes: " + xotira.eslatma.join('. ') + ". " : ""));
+}
+
+function yangi(s){
+  let m;
+  if(/^(next|change|skip)( (the |this )?(song|music|track))?$|another song/.test(s)) qoshiqlar.length ? chal(navbat+1) : ayt("Tap the music button and choose your songs first.");
+  else if(/previous( song)?|go back a song/.test(s)) qoshiqlar.length ? chal(navbat-1) : ayt("No songs yet.");
+  else if(/^(pause|stop)( the)?( music| song)?$/.test(s) && !audio.paused){ audio.pause(); ayt("Paused."); }
+  else if(/^(resume|continue)/.test(s) && qoshiqlar.length) audio.play();
+  else if(/louder|volume up/.test(s)) { balandlik = Math.min(1, balandlik+.2); ayt("Louder."); }
+  else if(/quieter|volume down/.test(s)) { balandlik = Math.max(.1, balandlik-.2); ayt("Quieter."); }
+  else if(/^play (some )?(music|songs?|a song)$/.test(s)) qoshiqlar.length ? chal(Math.floor(Math.random()*qoshiqlar.length)) : ayt("Tap the music button and choose your songs first.");
+  else if(/good morning/.test(s)) ertalab();
+  else if(/what (are|r) you doing|what's up/.test(s)) ayt(HOLAT[holatN++ % HOLAT.length]);
+  else if(/name mode (on|off)/.test(s)){ xotira.nomRejim = /on$/.test(s); saqla(); ayt(xotira.nomRejim ? "I will only answer when you say Jarvis." : "I will answer everything."); }
+  else if(/focus mode/.test(s)){
+    clearTimeout(fokusTaymer);
+    if(/off|stop|end/.test(s)){ rang('#ff7a0a'); ayt("Focus mode off."); }
+    else { rang('#1a8cff'); fokusTaymer = setTimeout(() => { rang('#ff7a0a'); navigator.vibrate?.(600); ayt("Focus time is over. Take a break."); }, 25*60000); ayt("Focus mode. Twenty five minutes."); }
+  }
+  else if(/red alert/.test(s)){ rang('#ff1a1a'); ayt("Red alert!"); }
+  else if(/calm mode/.test(s)){ rang('#1a8cff'); ayt("Calm mode."); }
+  else if(/normal mode/.test(s)){ rang('#ff7a0a'); ayt("Back to normal."); }
+  else if(/let'?s play/.test(s)){ sir = 1 + Math.floor(Math.random()*100); ayt("I picked a number from one to one hundred. Guess it."); }
+  else if(sir && (m = s.match(/^(?:is it )?(\d+)$/))){ const n = +m[1]; ayt(n === sir ? "Correct! You win." : n < sir ? "Higher." : "Lower."); if(n === sir) sir = 0; }
+  else if(/teach me a word|new word/.test(s)) ayt(tanla(SOZLAR));
+  else if(/motivate me/.test(s)) ayt(tanla(RUH));
+  else if(/chess puzzle/.test(s)) natija(och('https://www.chess.com/puzzles'), "Opening a chess puzzle.");
+  else if(m = s.match(/^where is (.+)/)) natija(och('https://www.google.com/maps/search/' + encodeURIComponent(m[1])), "Showing " + m[1] + " on the map.");
+  else if(m = s.match(/^translate (.+?)(?: (?:to|into) uzbek)?$/)) natija(och('https://translate.google.com/?sl=en&tl=uz&op=translate&text=' + encodeURIComponent(m[1])), "Opening the translation.");
+  else if(/battery/.test(s)) navigator.getBattery ? navigator.getBattery().then(b => ayt("Battery is at " + Math.round(b.level*100) + " percent.")) : ayt("I cannot read the battery here.");
+  else return false;
+  return true;
+}
+
 function buyruq(xom){
+  if(xotira.nomRejim && !uxlayapti && !/jarvis/i.test(xom)) return;
   const s = xom.toLowerCase().replace(/[‘’`´]/g,"'").replace(/[.,!?](?!\d)/g,'').replace(/\b(jarvis|please)\b/g,'').trim()
     .replace(/^(?:hey |ok |okay )?(?:can you |could you |would you |i want you to |i need you to )/,'').replace(/\s+/g,' ');
   if(!s) return;
@@ -317,6 +380,7 @@ function buyruq(xom){
   }
   $('havola').textContent = '';
   let m;
+  if(yangi(s)) return;
   if(qoshimcha(s)) return;
   googleSavol = '';
 
@@ -366,6 +430,8 @@ $('start').onclick = async () => {
   try{ if(!MOBIL) await mikrofon(); }   // telefonda mikrofon faqat nutqni tanishga
   catch(e){ $('holat').textContent = "Mikrofon ochilmadi. Brauzerda mikrofonga ruxsat bering."; return; }
   $('start').remove();
+  const yoniq = () => navigator.wakeLock?.request('screen').catch(()=>{});   // ekran o'chmasin
+  yoniq(); document.addEventListener('visibilitychange', () => { if(!document.hidden) yoniq(); });
 
   rec = new SR();
   rec.lang = 'en-US'; rec.continuous = !MOBIL; rec.interimResults = true;
@@ -391,6 +457,7 @@ $('start').onclick = async () => {
   tingla();
 };
 
+navigator.serviceWorker?.register('sw.js').catch(()=>{});
 requestAnimationFrame(chiz);
 </script>
 </body>
